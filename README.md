@@ -2,6 +2,8 @@
 
 [![PyPI](https://img.shields.io/pypi/v/irnoti.svg)](https://pypi.org/project/irnoti/) [![tests](https://github.com/irnoti/python-sms-panel-api/actions/workflows/tests.yml/badge.svg)](https://github.com/irnoti/python-sms-panel-api/actions/workflows/tests.yml) [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
+> **Looking for the whole irnoti API?** This package covers the SMS panel services only. The full SDK (SMS, OTP, email, push, voice/VoIP, AI, phonebook and more) is `irnoti-sdk` on PyPI: [pypi.org/project/irnoti-sdk/](https://pypi.org/project/irnoti-sdk/) · [source](https://github.com/irnoti/python-sdk) · `pip install irnoti-sdk`
+
 Python SDK for the irnoti API, built on `httpx`.
 
 ```bash
