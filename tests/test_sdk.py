@@ -114,3 +114,33 @@ def test_broker_routes_and_bodies():
     assert json.loads(calls[0].content) == {"method": "sendMessage", "params": {"chat_id": 1, "text": "hi"}}
     assert json.loads(calls[1].content) == {"limit": 10, "allowedUpdates": ["message"]}
     assert json.loads(calls[3].content) == {"dropPendingUpdates": True}
+
+
+def scripted(*replies):
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        status, headers = replies[min(len(calls), len(replies)) - 1]
+        return httpx.Response(status, headers=headers, json={})
+
+    return Irnoti("irn_test_x", http_client=httpx.Client(transport=httpx.MockTransport(handler))), calls
+
+
+def test_a_short_429_is_waited_out_and_a_long_one_is_not():
+    api, calls = scripted((429, {"Retry-After": "0"}), (200, {}))
+    api.sms.send(1, "x", to=["0912"])
+    assert len(calls) == 2
+    api, calls = scripted((429, {"Retry-After": "3600"}))
+    with pytest.raises(IrnotiApiError):
+        api.sms.send(1, "x", to=["0912"])
+    assert len(calls) == 1
+
+
+def test_a_5xx_is_repeated_only_where_the_key_is_honoured():
+    api, calls = scripted((503, {}), (200, {}))
+    api.sms.send(1, "x", to=["0912"], idempotency_key="k1")
+    assert len(calls) == 2
+    from irnoti.client import _IDEMPOTENT
+
+    assert _IDEMPOTENT.match("/sms/send") and not _IDEMPOTENT.match("/phonebook/groups")

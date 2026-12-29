@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import time
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Optional, Union
 
@@ -11,6 +13,13 @@ from .resources import (
 )
 
 DEFAULT_BASE_URL = "https://api.irnoti.com"
+
+
+# The only POST endpoints where the server deduplicates on Idempotency-Key.
+_IDEMPOTENT = re.compile(r"^/(sms/(send|pattern|sos)|project-sms/(send|pattern)|email/send|botbuilder/bots/[^/]+/(send|otp)|number-banks/send|video/jobs)$")
+
+#: A 429 asking for a longer wait than this (seconds) is returned to the caller instead.
+MAX_RETRY_AFTER = 10
 
 
 class Transport:
@@ -34,8 +43,9 @@ class Transport:
     ) -> Any:
         params = {k: v for k, v in (query or {}).items() if v is not None}
         hdrs = {**self._headers, **(headers or {})}
-        # Only calls that are safe to repeat are retried: GETs and sends carrying an Idempotency-Key.
-        attempts = 1 + (self._retries if method == "GET" or "Idempotency-Key" in hdrs else 0)
+        # A network error or 5xx leaves the outcome unknown: only calls safe to repeat are sent again.
+        repeatable = method == "GET" or ("Idempotency-Key" in hdrs and _IDEMPOTENT.match(path) is not None)
+        attempts = 1 + self._retries
         last: Optional[Exception] = None
         for i in range(attempts):
             try:
@@ -44,9 +54,16 @@ class Transport:
                     json=_clean(body) if body is not None and not files else None, files=files,
                 )
             except httpx.TransportError as exc:
+                if not repeatable:
+                    raise
                 last = exc
                 continue
-            if res.status_code >= 500 and i < attempts - 1:
+            # A rate-limited request never ran, so any method may be sent again.
+            after = res.headers.get("retry-after", "")
+            if res.status_code == 429 and not files and i < attempts - 1 and after.isdigit() and int(after) <= MAX_RETRY_AFTER:
+                time.sleep(int(after))
+                continue
+            if res.status_code >= 500 and repeatable and i < attempts - 1:
                 continue
             return self._unwrap(res)
         assert last is not None
